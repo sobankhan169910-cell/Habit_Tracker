@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f3f5ef">
+  <meta name="theme-color" content="#10233f">
   <title>Monthly Habit Tracker</title>
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
@@ -29,18 +29,10 @@
     </header>
 
     <main>
-      <section class="page-heading" aria-labelledby="page-title">
-        <div>
-          <p class="eyebrow">YOUR ROUTINE, ONE DAY AT A TIME</p>
-          <h1 id="page-title">Monthly Habit Tracker</h1>
-          <p class="subtitle">Build good habits through small, consistent steps.</p>
-        </div>
-        <div class="heading-actions">
-          <button class="button button-quiet" id="export-data" type="button">Export backup</button>
-          <button class="button button-primary" id="download-excel" type="button">DOWNLOAD EXCEL</button>
-          <button class="button button-primary" id="share-excel" type="button">SHARE</button>
-        </div>
-      </section>
+      <nav class="view-nav" aria-label="Main navigation">
+        <a href="#tracker" id="tracker-nav" aria-current="page">Habit Tracker</a>
+        <a href="#progress-dashboard" id="progress-nav">Progress Dashboard</a>
+      </nav>
 
       <div class="notice-row">
         <p id="save-status" role="status" aria-live="polite"></p>
@@ -50,69 +42,110 @@
         </label>
       </div>
 
-      <div class="dashboard-grid">
-        <section class="tracker-column tracker-panel" aria-labelledby="month-title">
-          <div class="panel-heading">
-            <div>
-              <p class="section-kicker" id="habit-count"></p>
-              <h2 id="month-title"></h2>
-              <p class="subtitle" id="month-subtitle"></p>
-            </div>
-            <p class="success-callout"><span aria-hidden="true">✦</span> Keep showing up</p>
-            <div class="heading-actions">
-              <button class="button button-add" id="add-habit" type="button">+ Add habit</button>
-              <p class="scroll-hint">Scroll to see every day of the month →</p>
-            </div>
+      <section id="tracker-view" class="app-view">
+        <section class="page-heading" aria-labelledby="page-title">
+          <div>
+            <p class="eyebrow">YOUR ROUTINE, ONE DAY AT A TIME</p>
+            <h1 id="page-title">Monthly Habit Tracker</h1>
+            <p class="subtitle">Build good habits through small, consistent steps.</p>
           </div>
-          <div class="table-scroll" tabindex="0" aria-label="Habit tracker table">
-            <table id="habit-table" aria-label="Monthly habit completion"></table>
-          </div>
-          <div class="table-footer">
-            <span>Mark each day you complete a habit.</span>
-            <span>Changes save automatically in this browser.</span>
+          <div class="heading-actions">
+            <button class="button button-quiet" id="export-data" type="button">Export backup</button>
+            <button class="button button-primary" id="download-excel" type="button">DOWNLOAD EXCEL</button>
+            <button class="button button-primary" id="share-excel" type="button">SHARE</button>
           </div>
         </section>
-
-        <section class="weekly-panel" aria-labelledby="weekly-title">
-          <div class="weekly-heading">
-            <p class="section-kicker">WEEK BY WEEK</p>
-            <h2 id="weekly-title">Weekly progress</h2>
-          </div>
-          <div class="weekly-list" id="weekly-summary"></div>
-        </section>
-
-        <aside class="summary-column" aria-label="Monthly summary">
-          <section class="progress-panel" aria-labelledby="monthly-title">
-            <p class="section-kicker">MONTHLY OVERVIEW</p>
-            <div class="overall-progress">
-              <div class="donut" id="monthly-donut" role="img" aria-label="Monthly progress">
-                <span id="monthly-percent">0%</span>
-              </div>
+        <div class="dashboard-grid tracker-grid">
+          <section class="tracker-column tracker-panel" aria-labelledby="month-title">
+            <div class="panel-heading">
               <div>
-                <h2 id="monthly-title">Overall progress</h2>
-                <p><span id="monthly-fraction">0 / 0</span> habits completed</p>
+                <p class="section-kicker" id="habit-count"></p>
+                <h2 id="month-title"></h2>
+                <p class="subtitle" id="month-subtitle"></p>
+              </div>
+              <p class="success-callout"><span aria-hidden="true">✦</span> Keep showing up</p>
+              <div class="heading-actions">
+                <button class="button button-add" id="add-habit" type="button">+ Add habit</button>
+                <p class="scroll-hint">Scroll to see every day of the month →</p>
               </div>
             </div>
-            <div class="summary-stats">
-              <div><span class="stat-symbol complete-symbol" aria-hidden="true">✓</span><span>Completed</span><strong id="monthly-completed">0</strong></div>
-              <div><span class="stat-symbol incomplete-symbol" aria-hidden="true">×</span><span>Incomplete</span><strong id="monthly-incomplete">0</strong></div>
-              <div><span class="stat-symbol possible-symbol" aria-hidden="true">○</span><span>Total goals</span><strong id="monthly-possible">0</strong></div>
+            <div class="table-scroll" tabindex="0" aria-label="Habit tracker table">
+              <table id="habit-table" aria-label="Monthly habit completion"></table>
             </div>
-            <div class="performers">
-              <div>
-                <span>BEST CONSISTENCY</span>
-                <strong id="best-habit">—</strong>
-                <small id="best-score"></small>
-              </div>
-              <div>
-                <span>NEEDS MORE ATTENTION</span>
-                <strong id="lowest-habit">—</strong>
-                <small id="lowest-score"></small>
-              </div>
+            <div class="table-footer">
+              <span>Mark each day you complete a habit.</span>
+              <span>Changes save automatically in this browser.</span>
             </div>
           </section>
-        </aside>
-      </div>
+        </div>
+      </section>
+
+      <section id="progress-view" class="app-view" aria-labelledby="progress-page-title" hidden>
+        <section class="page-heading">
+          <div>
+            <p class="eyebrow">YOUR MONTH AT A GLANCE</p>
+            <h1 id="progress-page-title">Progress Dashboard</h1>
+            <p class="subtitle">Weekly progress and overall results for the selected month.</p>
+          </div>
+        </section>
+        <div class="dashboard-grid progress-grid">
+          <section class="weekly-panel" aria-labelledby="weekly-title">
+            <div class="weekly-heading">
+              <p class="section-kicker">WEEK BY WEEK</p>
+              <h2 id="weekly-title">Weekly progress</h2>
+            </div>
+            <div class="weekly-list" id="weekly-summary"></div>
+          </section>
+
+          <aside class="summary-column" aria-label="Monthly summary">
+            <section class="progress-panel" aria-labelledby="monthly-title">
+              <p class="section-kicker">MONTHLY OVERVIEW</p>
+              <div class="overall-progress">
+                <div class="donut" id="monthly-donut" role="img" aria-label="Monthly progress">
+                  <span id="monthly-percent">0%</span>
+                </div>
+                <div>
+                  <h2 id="monthly-title">Overall progress</h2>
+                  <p><span id="monthly-fraction">0 / 0</span> habits completed</p>
+                </div>
+              </div>
+              <div class="summary-stats">
+                <div><span class="stat-symbol complete-symbol" aria-hidden="true">✓</span><span>Completed</span><strong id="monthly-completed">0</strong></div>
+                <div><span class="stat-symbol incomplete-symbol" aria-hidden="true">×</span><span>Incomplete</span><strong id="monthly-incomplete">0</strong></div>
+                <div><span class="stat-symbol possible-symbol" aria-hidden="true">○</span><span>Total goals</span><strong id="monthly-possible">0</strong></div>
+              </div>
+              <div class="month-comparison" id="month-comparison">
+                <span>PREVIOUS MONTH</span>
+                <strong id="previous-month-title">—</strong>
+                <p id="month-comparison-result"></p>
+              </div>
+              <div class="performers">
+                <div>
+                  <span>BEST CONSISTENCY</span>
+                  <strong id="best-habit">—</strong>
+                  <small id="best-score"></small>
+                </div>
+                <div>
+                  <span>NEEDS MORE ATTENTION</span>
+                  <strong id="lowest-habit">—</strong>
+                  <small id="lowest-score"></small>
+                </div>
+              </div>
+            </section>
+          </aside>
+        </div>
+        <section class="daily-panel" aria-labelledby="daily-title">
+          <div class="daily-heading">
+            <div>
+              <p class="section-kicker">DAILY BREAKDOWN</p>
+              <h2 id="daily-title">Daily completion</h2>
+            </div>
+            <p class="daily-hint">Select a day to update habits.</p>
+          </div>
+          <div class="daily-chart" id="daily-chart" aria-label="Daily completion chart"></div>
+          <div class="daily-detail" id="daily-detail"></div>
+        </section>
+      </section>
 
       <footer class="page-footer">
         <span>SMALL STEPS. STEADY PROGRESS.</span>

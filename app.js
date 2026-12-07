@@ -22,6 +22,8 @@ const table = $("#habit-table");
 const archiveSelect = $("#archive-select");
 const model = loadModel();
 let viewingArchive = "";
+let selectedWeek = null;
+let selectedDashboardDay = 1;
 
 // Keep active month records and immutable archive snapshots in one browser save.
 function loadModel() {
@@ -39,6 +41,7 @@ function loadModel() {
 }
 
 function saveModel() {
+  if (!viewingArchive) model.lastViewedMonth = currentKey();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(model));
   showStatus("Saved in this browser");
 }
@@ -56,10 +59,13 @@ function currentKey() {
 
 // Derive day counts and weekday labels from the selected calendar month.
 function monthRecord(key = currentKey()) {
-  if (!model.months[key]) model.months[key] = { checks: {} };
-  model.months[key].checks ||= {};
-  for (const habit of model.habits) model.months[key].checks[habit] ||= {};
-  return model.months[key];
+  if (!model.months[key]) model.months[key] = { habits: [...model.habits], checks: {}, weekNotes: {} };
+  const record = model.months[key];
+  record.habits ||= [...model.habits];
+  record.checks ||= {};
+  record.weekNotes ||= {};
+  for (const habit of record.habits) record.checks[habit] ||= {};
+  return record;
 }
 
 function getDateParts(key = currentKey()) {
@@ -79,8 +85,13 @@ function setUpSelectors() {
   MONTH_NAMES.forEach((name, index) => monthSelect.add(new Option(name, index)));
   const currentYear = new Date().getFullYear();
   for (let year = 2020; year <= currentYear + 12; year += 1) yearSelect.add(new Option(year, year));
-  monthSelect.value = "9";
-  yearSelect.value = "2026";
+  const savedMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(model.lastViewedMonth || "")
+    ? model.lastViewedMonth
+    : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`;
+  const { year: savedYear, month: savedMonthIndex } = getDateParts(savedMonth);
+  if (!yearSelect.querySelector(`option[value="${savedYear}"]`)) yearSelect.add(new Option(savedYear, savedYear));
+  monthSelect.value = String(savedMonthIndex);
+  yearSelect.value = String(savedYear);
   const requestedMonth = new URLSearchParams(window.location.search).get("month");
   if (/^\d{4}-(0[1-9]|1[0-2])$/.test(requestedMonth || "")) {
     const { year, month } = getDateParts(requestedMonth);
@@ -102,6 +113,8 @@ function setUpSelectors() {
   $("#download-excel").addEventListener("click", downloadWorkbook);
   $("#share-excel").addEventListener("click", shareWorkbook);
   archiveSelect.addEventListener("change", showArchivedMonth);
+  window.addEventListener("hashchange", updatePageView);
+  updatePageView();
   render();
 }
 
@@ -125,6 +138,21 @@ function showArchivedMonth() {
   render();
 }
 
+function updatePageView() {
+  const showProgress = window.location.hash === "#progress-dashboard";
+  $("#tracker-view").hidden = showProgress;
+  $("#progress-view").hidden = !showProgress;
+  if (showProgress) {
+    $("#progress-nav").setAttribute("aria-current", "page");
+    $("#tracker-nav").removeAttribute("aria-current");
+    document.title = "Progress Dashboard | Monthly Habit Tracker";
+  } else {
+    $("#tracker-nav").setAttribute("aria-current", "page");
+    $("#progress-nav").removeAttribute("aria-current");
+    document.title = "Monthly Habit Tracker";
+  }
+}
+
 function render() {
   const key = viewingArchive || currentKey();
   const { year, month, days } = getDateParts(key);
@@ -136,7 +164,9 @@ function render() {
   $("#month-subtitle").textContent = isReadOnly
     ? `Archived record · ${new Date(model.archives[key].archivedAt).toLocaleDateString()}`
     : `${days} days · ${weeks.length} weeks · A little consistency adds up.`;
-  const displayedHabits = isReadOnly ? model.archives[key].habits || model.habits : model.habits;
+  const displayedHabits = isReadOnly
+    ? model.archives[key].habits || record.habits || model.habits
+    : record.habits;
   $("#habit-count").textContent = `${displayedHabits.length} ${displayedHabits.length === 1 ? "habit" : "habits"}`;
   buildTable(record, displayedHabits, year, month, days, weeks, isReadOnly);
   renderSummary(record, displayedHabits, days, weeks);
@@ -309,23 +339,68 @@ function buildTotals(record, habits, days) {
   return totals;
 }
 
-function renderSummary(record, habits, days, weeks) {
+function calculateProgress(record, habits, days) {
   let completed = 0;
   const perHabit = habits.map((habit) => {
-    const count = Object.values(record.checks[habit] || {}).filter(Boolean).length;
+    let count = 0;
+    for (let day = 1; day <= days; day += 1) {
+      if (record.checks?.[habit]?.[day]) count += 1;
+    }
     completed += count;
     return { habit, count };
   });
   const possible = habits.length * days;
+  return {
+    completed,
+    possible,
+    perHabit,
+    percentage: possible ? Math.round((completed / possible) * 100) : 0
+  };
+}
+
+function getSavedMonth(key) {
+  if (model.months[key]) {
+    const record = model.months[key];
+    return { record, habits: record.habits || model.habits };
+  }
+  const archive = model.archives[key];
+  if (!archive) return null;
+  return {
+    record: archive.record,
+    habits: archive.habits || archive.record.habits || model.habits
+  };
+}
+
+function renderMonthComparison(key, currentPercentage) {
+  const [year, month] = key.split("-").map(Number);
+  const previousDate = new Date(year, month - 2, 1);
+  const previousKey = `${previousDate.getFullYear()}-${String(previousDate.getMonth() + 1).padStart(2, "0")}`;
+  const previousLabel = `${MONTH_NAMES[previousDate.getMonth()]} ${previousDate.getFullYear()}`;
+  const previousMonth = getSavedMonth(previousKey);
+  $("#previous-month-title").textContent = previousLabel;
+  if (!previousMonth) {
+    $("#month-comparison-result").textContent = "No saved data for last month yet.";
+    return;
+  }
+  const previousDays = getDateParts(previousKey).days;
+  const previousProgress = calculateProgress(previousMonth.record, previousMonth.habits, previousDays);
+  const difference = currentPercentage - previousProgress.percentage;
+  const change = difference > 0 ? `+${difference}` : String(difference);
+  $("#month-comparison-result").textContent =
+    `${previousProgress.percentage}% last month · ${currentPercentage}% this month (${change} percentage points)`;
+}
+
+function renderSummary(record, habits, days, weeks) {
+  const { completed, possible, perHabit, percentage } = calculateProgress(record, habits, days);
   const incomplete = possible - completed;
-  const percentage = possible ? Math.round((completed / possible) * 100) : 0;
-  $("#monthly-donut").style.background = `conic-gradient(var(--green) ${percentage}%, #e9eee9 ${percentage}% 100%)`;
+  $("#monthly-donut").style.background = `conic-gradient(from -90deg, #4f87ff 0%, #24bfa5 ${percentage}%, #e8eef6 ${percentage}% 100%)`;
   $("#monthly-donut").setAttribute("aria-label", `Monthly progress ${percentage} percent`);
   $("#monthly-percent").textContent = `${percentage}%`;
   $("#monthly-fraction").textContent = `${completed} / ${possible}`;
   $("#monthly-completed").textContent = String(completed);
   $("#monthly-incomplete").textContent = String(incomplete);
   $("#monthly-possible").textContent = String(possible);
+  renderMonthComparison(viewingArchive || currentKey(), percentage);
   if (perHabit.length) {
     const sorted = [...perHabit].sort((first, second) => second.count - first.count);
     const best = sorted[0];
@@ -342,6 +417,7 @@ function renderSummary(record, habits, days, weeks) {
   }
   const weekly = $("#weekly-summary");
   weekly.replaceChildren();
+  if (selectedWeek && !weeks.some((week) => week.number === selectedWeek)) selectedWeek = null;
   weeks.forEach((week) => {
     let weekCompleted = 0;
     for (const habit of habits) {
@@ -357,7 +433,19 @@ function renderSummary(record, habits, days, weeks) {
     item.dataset.week = String(week.number);
     const heading = document.createElement("div");
     heading.className = "week-summary-head";
-    heading.append(makeCell("strong", `Week ${week.number}`));
+    const selectWeek = document.createElement("button");
+    selectWeek.type = "button";
+    selectWeek.className = "week-select";
+    selectWeek.textContent = `Week ${week.number} · Days ${week.start}–${week.end}`;
+    selectWeek.setAttribute("aria-expanded", String(selectedWeek === week.number));
+    if (selectedWeek === week.number) {
+      selectWeek.setAttribute("aria-controls", `week-${week.number}-details`);
+    }
+    selectWeek.addEventListener("click", () => {
+      selectedWeek = selectedWeek === week.number ? null : week.number;
+      renderSummary(record, habits, days, weeks);
+    });
+    heading.append(selectWeek);
     const indicator = document.createElement("div");
     indicator.className = "week-progress";
     indicator.style.setProperty("--week-progress", `${weekPercent}%`);
@@ -368,9 +456,122 @@ function renderSummary(record, habits, days, weeks) {
     const detail = document.createElement("div");
     detail.className = "week-detail";
     detail.append(makeCell("span", `${weekCompleted} completed · ${weekPossible} goal`), makeCell("span", `${weekIncomplete} incomplete`));
+    const note = document.createElement("textarea");
+    note.className = "week-note";
+    note.rows = 2;
+    note.maxLength = 500;
+    note.placeholder = "Add a note for this week…";
+    note.setAttribute("aria-label", `Note for week ${week.number}`);
+    note.value = record.weekNotes?.[week.number] || "";
+    note.disabled = Boolean(viewingArchive);
+    note.addEventListener("input", () => {
+      record.weekNotes ||= {};
+      record.weekNotes[week.number] = note.value;
+      saveModel();
+    });
     item.append(heading, detail);
+    if (selectedWeek === week.number) {
+      const drilldown = document.createElement("div");
+      drilldown.className = "week-drilldown";
+      drilldown.id = `week-${week.number}-details`;
+      for (const habit of habits) {
+        const habitRow = document.createElement("div");
+        habitRow.className = "week-habit-row";
+        const habitDone = document.createElement("strong");
+        let habitCompleted = 0;
+        for (let day = week.start; day <= week.end; day += 1) {
+          if (record.checks?.[habit]?.[day]) habitCompleted += 1;
+        }
+        habitDone.textContent = `${habit} · ${habitCompleted}/${week.end - week.start + 1} done`;
+        const dayControls = document.createElement("div");
+        dayControls.className = "week-day-controls";
+        for (let day = week.start; day <= week.end; day += 1) {
+          const checked = Boolean(record.checks[habit]?.[day]);
+          const toggle = document.createElement("button");
+          toggle.type = "button";
+          toggle.className = "dashboard-check week-day-check";
+          toggle.textContent = String(day);
+          toggle.setAttribute("role", "checkbox");
+          toggle.setAttribute("aria-checked", String(checked));
+          toggle.setAttribute("aria-label", `${habit}, ${MONTH_NAMES[getDateParts(viewingArchive || currentKey()).month]} ${day}`);
+          toggle.disabled = Boolean(viewingArchive);
+          toggle.addEventListener("click", () => toggleDay(habit, day));
+          dayControls.append(toggle);
+        }
+        habitRow.append(habitDone, dayControls);
+        drilldown.append(habitRow);
+      }
+      if (!habits.length) drilldown.append(makeCell("p", "Add a habit to see its weekly details.", "empty-state"));
+      item.append(drilldown);
+    }
+    item.append(note);
     weekly.append(item);
   });
+  renderDailyDashboard(record, habits, days);
+}
+
+function renderDailyDashboard(record, habits, days) {
+  selectedDashboardDay = Math.min(Math.max(selectedDashboardDay, 1), days);
+  const chart = $("#daily-chart");
+  chart.replaceChildren();
+  for (let day = 1; day <= days; day += 1) {
+    const done = habits.filter((habit) => record.checks?.[habit]?.[day]).length;
+    const percentage = habits.length ? Math.round((done / habits.length) * 100) : 0;
+    const bar = document.createElement("button");
+    bar.type = "button";
+    bar.className = `day-chart-bar${day === selectedDashboardDay ? " selected" : ""}`;
+    bar.setAttribute("aria-pressed", String(day === selectedDashboardDay));
+    bar.setAttribute("aria-label", `Day ${day}: ${done} of ${habits.length} habits complete, ${percentage}%`);
+    bar.title = `Day ${day}: ${done}/${habits.length} habits · ${percentage}%`;
+    const track = document.createElement("span");
+    track.className = "daily-bar-track";
+    const fill = document.createElement("span");
+    fill.className = "daily-bar-fill";
+    fill.style.height = `${percentage}%`;
+    track.append(fill);
+    bar.append(track, makeCell("span", String(day), "day-chart-label"));
+    bar.addEventListener("click", () => {
+      selectedDashboardDay = day;
+      renderDailyDashboard(record, habits, days);
+    });
+    chart.append(bar);
+  }
+
+  const detail = $("#daily-detail");
+  detail.replaceChildren();
+  let completed = 0;
+  for (const habit of habits) {
+    if (record.checks?.[habit]?.[selectedDashboardDay]) completed += 1;
+  }
+  const heading = makeCell(
+    "h3",
+    `${MONTH_NAMES[getDateParts(viewingArchive || currentKey()).month]} ${selectedDashboardDay} · ${completed} of ${habits.length} habits complete`,
+    "selected-day-title"
+  );
+  detail.append(heading);
+  if (!habits.length) {
+    detail.append(makeCell("p", "Add a habit to track this day.", "empty-state"));
+    return;
+  }
+  const list = document.createElement("div");
+  list.className = "daily-habit-list";
+  for (const habit of habits) {
+    const checked = Boolean(record.checks?.[habit]?.[selectedDashboardDay]);
+    const row = document.createElement("div");
+    row.className = "daily-habit-row";
+    row.append(makeCell("span", habit, "daily-habit-name"));
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "dashboard-check";
+    toggle.textContent = checked ? "✓ Completed" : "○ Mark complete";
+    toggle.setAttribute("role", "checkbox");
+    toggle.setAttribute("aria-checked", String(checked));
+    toggle.disabled = Boolean(viewingArchive);
+    toggle.addEventListener("click", () => toggleDay(habit, selectedDashboardDay));
+    row.append(toggle);
+    list.append(row);
+  }
+  detail.append(list);
 }
 
 function renderArchiveOptions() {
@@ -383,7 +584,7 @@ function renderArchiveOptions() {
   archiveSelect.value = selected;
 }
 
-// Habit actions update the shared active list while archived snapshots stay intact.
+// Habit changes belong to the selected month; archived snapshots stay intact.
 function toggleDay(habit, day) {
   const record = monthRecord();
   record.checks[habit] ||= {};
@@ -394,21 +595,21 @@ function toggleDay(habit, day) {
 
 function renameHabit(index, nextName) {
   const cleanName = nextName.trim();
-  const previousName = model.habits[index];
+  const record = monthRecord();
+  const habits = record.habits;
+  const previousName = habits[index];
   if (!cleanName) {
     render();
     return;
   }
-  if (cleanName !== previousName && model.habits.includes(cleanName)) {
+  if (cleanName !== previousName && habits.includes(cleanName)) {
     showStatus("That habit name already exists.");
     render();
     return;
   }
   if (cleanName === previousName) return;
-  model.habits[index] = cleanName;
-  for (const record of Object.values(model.months)) {
-    if (record.checks[previousName]) record.checks[cleanName] = record.checks[previousName], delete record.checks[previousName];
-  }
+  habits[index] = cleanName;
+  if (record.checks[previousName]) record.checks[cleanName] = record.checks[previousName], delete record.checks[previousName];
   saveModel();
   render();
 }
@@ -427,29 +628,32 @@ function commitNewHabit() {
     $("#habit-error").textContent = "Enter a name for this habit.";
     return;
   }
-  if (model.habits.includes(cleanName)) {
+  const record = monthRecord();
+  if (record.habits.includes(cleanName)) {
     $("#habit-error").textContent = "That habit already exists.";
     return;
   }
-  model.habits.push(cleanName);
-  for (const record of Object.values(model.months)) record.checks[cleanName] = {};
+  record.habits.push(cleanName);
+  record.checks[cleanName] = {};
   $("#habit-dialog").close();
   saveModel();
   render();
 }
 
 function deleteHabit(index) {
-  if (viewingArchive || !window.confirm(`Delete “${model.habits[index]}” from your active tracker?`)) return;
-  const [removed] = model.habits.splice(index, 1);
-  for (const record of Object.values(model.months)) delete record.checks[removed];
+  const record = monthRecord();
+  if (viewingArchive || !window.confirm(`Delete “${record.habits[index]}” from this month?`)) return;
+  const [removed] = record.habits.splice(index, 1);
+  delete record.checks[removed];
   saveModel();
   render();
 }
 
 function moveHabit(index, direction) {
+  const habits = monthRecord().habits;
   const target = index + direction;
-  if (target < 0 || target >= model.habits.length || viewingArchive) return;
-  [model.habits[index], model.habits[target]] = [model.habits[target], model.habits[index]];
+  if (target < 0 || target >= habits.length || viewingArchive) return;
+  [habits[index], habits[target]] = [habits[target], habits[index]];
   saveModel();
   render();
 }
@@ -474,7 +678,7 @@ async function startNewMonth() {
   if (!model.archives[sourceKey]) {
     model.archives[sourceKey] = {
       archivedAt: new Date().toISOString(),
-      habits: [...model.habits],
+      habits: [...source.habits],
       record: JSON.parse(JSON.stringify(source))
     };
   }
@@ -486,7 +690,11 @@ async function startNewMonth() {
     showStatus(`${MONTH_NAMES[nextDate.getMonth()]} ${nextDate.getFullYear()} already has saved data. It was opened without changing it.`);
     return;
   }
-  model.months[targetKey] = { checks: Object.fromEntries(model.habits.map((habit) => [habit, {}])) };
+  model.months[targetKey] = {
+    habits: [...source.habits],
+    checks: Object.fromEntries(source.habits.map((habit) => [habit, {}])),
+    weekNotes: {}
+  };
   monthSelect.value = String(nextDate.getMonth());
   if (!yearSelect.querySelector(`option[value="${nextDate.getFullYear()}"]`)) yearSelect.add(new Option(nextDate.getFullYear(), nextDate.getFullYear()));
   yearSelect.value = String(nextDate.getFullYear());
@@ -510,7 +718,7 @@ function workbookPayload() {
   const key = viewingArchive || currentKey();
   const archive = viewingArchive ? model.archives[key] : null;
   const record = archive ? archive.record : monthRecord(key);
-  const habits = archive ? archive.habits || model.habits : model.habits;
+  const habits = archive ? archive.habits || record.habits || model.habits : record.habits;
   return { key, habits, checks: record.checks };
 }
 
